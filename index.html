@@ -183,7 +183,7 @@
 </head>
 <body>
 <main class="shell">
-  <header class="topline"><div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> BOUNCE ARCADE <span aria-hidden="true" style="color:#515660">/ 001</span></div><div class="offline"><span class="dot"></span> LOCAL · OFFLINE</div></header>
+  <header class="topline"><div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span> BOUNCE ARCADE <span aria-hidden="true" style="color:#515660">/ 001</span></div><div class="offline"><span class="dot"></span> <span id="offline-state">LOCAL · OFFLINE</span></div></header>
   <section class="hero" aria-label="About the game"><div><h1>ONE MORE BOUNCE</h1><div class="edition">ONE MORE TRY. ONE MORE BOUNCE.</div></div><div class="appearance"><div class="theme-label" id="theme-label">VISUAL STYLE</div><div class="theme-options" role="group" aria-labelledby="theme-label">
     <button type="button" class="theme-btn" id="theme-standard" aria-label="Standard Light" aria-pressed="true"><span>Standard <span class="theme-variant">Light</span></span></button>
     <button type="button" class="theme-btn" id="theme-standard-dark" aria-label="Standard Dark" aria-pressed="false"><span>Standard <span class="theme-variant">Dark</span></span></button>
@@ -238,7 +238,7 @@
       <div class="side-foot">NO COINS. NO SERVER.<br>ALWAYS ROOM FOR ONE MORE TRY.</div>
     </aside>
   </div>
-  <footer class="footer"><span>BUILT FOR A GOOD BOUNCE.</span><span>HTML5 CANVAS <span style="color:#424853">/</span> SOUND OPTIONAL</span></footer>
+  <footer class="footer"><span id="offline-note" role="status">BUILT FOR A GOOD BOUNCE.</span><span>HTML5 CANVAS <span style="color:#424853">/</span> SOUND OPTIONAL</span></footer>
 </main>
 <noscript><p style="padding:24px">Please enable JavaScript in your browser to play.</p></noscript>
 
@@ -1109,6 +1109,55 @@
     if(now>toastUntil)$('toast').classList.remove('show');sync();render();requestAnimationFrame(frame);
   }
   let savedTheme='standard';try{savedTheme=localStorage.getItem('afterglow.theme.v1')||'standard';}catch(_){}
+  function enableOfflinePlay(){
+    if(!window.location||!/^https?:$/.test(location.protocol)||!window.isSecureContext)return;
+    function status(text){
+      $('offline-state').textContent=text;
+      $('offline-note').textContent=text;
+    }
+    status('ONLINE ONLY');
+    if(!('serviceWorker' in navigator))return;
+    const workers=navigator.serviceWorker;
+    const workerURL=new URL('./sw.js',location.href).href;
+    let updatePending=false,lastCheck=0;
+    function gameWorker(){
+      return workers.controller?.scriptURL===workerURL?workers.controller:null;
+    }
+    workers.addEventListener('controllerchange',()=>{
+      if(gameWorker()&&!updatePending)status('OFFLINE READY');
+    });
+    workers.addEventListener('message',event=>{
+      if(!event.source||event.source!==gameWorker())return;
+      if(event.data==='game-updated'){
+        updatePending=true;
+        if(!welcomed&&engine.state==='ready'&&!document.hidden)location.reload();
+        else status('UPDATE READY · REOPEN TO PLAY');
+      }else if(event.data==='offline-ready'&&!updatePending)status('OFFLINE READY');
+    });
+    async function checkForUpdates(){
+      lastCheck=Date.now();
+      const active=gameWorker();
+      active?.postMessage('refresh-game');
+      try{
+        if(active){
+          const registration=await workers.ready;
+          await registration.update();
+        }else{
+          const registration=await workers.register('./sw.js',{scope:'./',updateViaCache:'none'});
+          registration.active?.postMessage('refresh-game');
+        }
+      }catch(_){
+        if(!gameWorker())status('ONLINE ONLY');
+      }
+    }
+    window.addEventListener('online',checkForUpdates);
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden&&Date.now()-lastCheck>30000)checkForUpdates();
+    });
+    window.addEventListener('pageshow',event=>{if(event.persisted)checkForUpdates();});
+    checkForUpdates();
+  }
+  enableOfflinePlay();
   setTheme(savedTheme,false);updateSoundButton();sync();resetFrameClock();requestAnimationFrame(frame);
 })();
 </script>
